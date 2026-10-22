@@ -1,0 +1,100 @@
+# Define reusable variables
+:global highBytes "11000000-0"
+:global highRate "11-900M"
+:global lowBytes "0-10000000"
+:global lowRate "0-10M"
+
+# High Bandwidth Traffic
+/ip firewall mangle
+add action=mark-connection chain=prerouting comment="### High Bandwidth Traffic" \
+    connection-bytes=$highBytes connection-rate=$highRate \
+    connection-state=established,related,new dst-port=443,80,990,22-25,465,110,995,143,993,389,636,445,587 \
+    in-bridge-port-list=all new-connection-mark=large-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$highBytes connection-rate=$highRate \
+    connection-state=established,related,new dst-port=53,20-25,3306,1433,3389,179,5060,161,137-139,8443 \
+    in-bridge-port-list=all new-connection-mark=large-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$highBytes connection-rate=$highRate \
+    connection-state=established,related,new dst-port=2195-2196,5223,5900,5228-5230 \
+    in-bridge-port-list=all new-connection-mark=large-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$highBytes connection-rate=$highRate \
+    connection-state=established,related,new dst-port=80,443,53,67-69,161,123,520,5060,5004,5353,1900,1194,137-139 \
+    in-bridge-port-list=all new-connection-mark=large-conn protocol=udp
+
+add action=mark-connection chain=prerouting connection-bytes=$highBytes connection-rate=$highRate \
+    connection-state=established,related,new dst-port=5228-5230,2195 \
+    in-bridge-port-list=all new-connection-mark=large-conn protocol=udp
+
+add action=mark-packet chain=prerouting connection-mark=large-conn new-packet-mark=large-pkts passthrough=no
+
+# Low Bandwidth Traffic
+add action=mark-connection chain=prerouting comment="### Low Bandwidth Traffic" \
+    connection-bytes=$lowBytes connection-rate=$lowRate \
+    connection-state=established,related,new dst-port=443,80,990,22-25,465,110,995,143,993,389,636,445,587 \
+    new-connection-mark=small-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$lowBytes connection-rate=$lowRate \
+    connection-state=established,related,new dst-port=53,20-25,3306,1433,3389,179,5060,161,137-139,8443 \
+    new-connection-mark=small-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$lowBytes connection-rate=$lowRate \
+    connection-state=established,related,new dst-port=2195-2196,5223,5900,5228-5230 \
+    new-connection-mark=small-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-bytes=$lowBytes connection-rate=$lowRate \
+    connection-state=established,related,new dst-port=80,443,53,67-69,161,123,520,5060,5004,5353,1900,1194,137-139 \
+    new-connection-mark=small-conn protocol=udp
+
+add action=mark-connection chain=prerouting connection-bytes=$lowBytes connection-rate=$lowRate \
+    connection-state=established,related,new dst-port=5228-5230,2195 \
+    new-connection-mark=small-conn protocol=udp
+
+add action=mark-packet chain=prerouting connection-mark=small-conn new-packet-mark=small-pkts passthrough=no
+
+# High Priority / Gaming Traffic
+add action=mark-connection chain=prerouting comment="### High Prio and Gaming Traffic" \
+    connection-mark=no-mark new-connection-mark=prio-gaming-conn protocol=tcp
+
+add action=mark-connection chain=prerouting connection-mark=no-mark new-connection-mark=prio-gaming-conn protocol=udp
+
+add action=mark-packet chain=prerouting connection-mark=prio-gaming-conn new-packet-mark=prio-gaming-pkts passthrough=no
+
+#########################################################################################################################
+
+# Create Queue type for download and upload Priority and Gaming
+/queue type
+add kind=pcq name=pcq-download-gaming pcq-classifier=dst-address,dst-port
+add kind=pcq name=pcq-upload-gaming pcq-classifier=src-address,src-port
+
+#########################################################################################################################
+
+# Define parent and parent queue max-limit variables
+:global prioDownloadParent "global"
+:global prioDownloadParentISP1 "vlan-810"
+:global prioDownloadParentISP2 "vlan-820" 
+:global prioDownloadMax "900M"
+:global prioUploadISP1Max "900M"
+:global prioUploadISP2Max "500M"
+
+# Parent Queues
+/queue tree
+add comment="############# Prio Download" max-limit=$prioDownloadMax name="Priority Downloads" parent=$prioDownloadParent
+add comment="############# Prio Upload ISP1" max-limit=$prioUploadISP1Max name="Priority Uploads ISP1" parent=$prioDownloadParentISP1
+add comment="############# Prio Upload ISP2" max-limit=$prioUploadISP2Max name="Priority Uploads ISP2" parent=$prioDownloadParentISP2
+
+# Child Queues under Priority Downloads
+add limit-at=256k max-limit=50M name="1.1 Lite Download" packet-mark=small-pkts parent="Priority Downloads" priority=2 queue=pcq-download-default
+add burst-limit=250M burst-time=5s limit-at=256k max-limit=200M name="1.2 Heavy Download" packet-mark=large-pkts parent="Priority Downloads" priority=4 queue=pcq-download-default
+add limit-at=256k max-limit=600M name="1.3 High Prio Download" packet-mark=prio-gaming-pkts parent="Priority Downloads" priority=1 queue=pcq-download-gaming
+
+# Child Queues under Priority Uploads ISP1
+add limit-at=256k max-limit=50M name="2.1 Lite Upload ISP1" packet-mark=small-pkts parent="Priority Uploads ISP1" priority=3 queue=pcq-upload-default
+add burst-limit=250M burst-time=5s limit-at=256k max-limit=200M name="2.2 Heavy Upload ISP1" packet-mark=large-pkts parent="Priority Uploads ISP1" priority=5 queue=pcq-upload-default
+add limit-at=256k max-limit=300M name="2.3 High Prio Upload ISP1" packet-mark=prio-gaming-pkts parent="Priority Uploads ISP1" priority=1 queue=pcq-upload-gaming
+
+# Child Queues under Priority Uploads ISP2
+add limit-at=256k max-limit=50M name="3.1 Lite Upload ISP2" packet-mark=small-pkts parent="Priority Uploads ISP2" priority=3 queue=pcq-upload-default
+add burst-limit=250M burst-time=5s limit-at=256k max-limit=200M name="3.2 Heavy Upload ISP2" packet-mark=large-pkts parent="Priority Uploads ISP2" priority=5 queue=pcq-upload-default
+add limit-at=256k max-limit=300M name="3.3 High Prio Upload ISP2" packet-mark=prio-gaming-pkts parent="Priority Uploads ISP2" priority=1 queue=pcq-upload-gaming
