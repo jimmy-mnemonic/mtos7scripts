@@ -1,0 +1,183 @@
+################################################################## Create routing tables
+/routing table
+add name=to_WAN1 fib
+add name=to_WAN2 fib
+add name=to_WAN3 fib
+add name=to_WAN4 fib
+
+################################################################## Recursive monitoring routes
+/ip route
+
+add dst-address=1.1.1.1/32 gateway=192.168.1.1 \
+    scope=10 comment="WAN1 Monitor"
+
+add dst-address=8.8.8.8/32 gateway=192.168.2.1 \
+    scope=10 comment="WAN2 Monitor"
+
+add dst-address=9.9.9.9/32 gateway=192.168.3.1 \
+    scope=10 comment="WAN3 Monitor"
+
+add dst-address=208.67.222.222/32 gateway=192.168.4.1 \
+    scope=10 comment="WAN4 Monitor"
+
+##Main routing table
+/ip route
+
+add dst-address=0.0.0.0/0 gateway=1.1.1.1 \
+    distance=1 target-scope=11 check-gateway=ping \
+    comment="MAIN WAN1"
+
+add dst-address=0.0.0.0/0 gateway=8.8.8.8 \
+    distance=2 target-scope=11 check-gateway=ping \
+    comment="MAIN WAN2"
+
+add dst-address=0.0.0.0/0 gateway=9.9.9.9 \
+    distance=3 target-scope=11 check-gateway=ping \
+    comment="MAIN WAN3"
+
+add dst-address=0.0.0.0/0 gateway=208.67.222.222 \
+    distance=4 target-scope=11 check-gateway=ping \
+    comment="MAIN WAN4"
+
+################################################################## Recursive PBR routes
+/ip route
+
+# WAN1 routing table
+add dst-address=0.0.0.0/0 routing-table=to_WAN1 \
+    gateway=1.1.1.1@main distance=1 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN1 \
+    gateway=8.8.8.8@main distance=2 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN1 \
+    gateway=9.9.9.9@main distance=3 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN1 \
+    gateway=208.67.222.222@main distance=4 \
+    target-scope=11 check-gateway=ping
+
+
+# WAN2 routing table
+add dst-address=0.0.0.0/0 routing-table=to_WAN2 \
+    gateway=8.8.8.8@main distance=1 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN2 \
+    gateway=9.9.9.9@main distance=2 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN2 \
+    gateway=208.67.222.222@main distance=3 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN2 \
+    gateway=1.1.1.1@main distance=4 \
+    target-scope=11 check-gateway=ping
+
+
+# WAN3 routing table
+add dst-address=0.0.0.0/0 routing-table=to_WAN3 \
+    gateway=9.9.9.9@main distance=1 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN3 \
+    gateway=208.67.222.222@main distance=2 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN3 \
+    gateway=1.1.1.1@main distance=3 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN3 \
+    gateway=8.8.8.8@main distance=4 \
+    target-scope=11 check-gateway=ping
+
+
+# WAN4 routing table
+add dst-address=0.0.0.0/0 routing-table=to_WAN4 \
+    gateway=208.67.222.222@main distance=1 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN4 \
+    gateway=1.1.1.1@main distance=2 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN4 \
+    gateway=8.8.8.8@main distance=3 \
+    target-scope=11 check-gateway=ping
+
+add dst-address=0.0.0.0/0 routing-table=to_WAN4 \
+    gateway=9.9.9.9@main distance=4 \
+    target-scope=11 check-gateway=ping
+
+
+################################################################## PCC load balancing
+/interface list
+add name=WAN
+add name=LAN
+
+/interface list member
+add list=WAN interface=ether1
+add list=WAN interface=ether2
+add list=WAN interface=ether3
+add list=WAN interface=ether4
+
+add list=LAN interface=bridge-LAN
+
+################################################################## PCC connection marking
+/ip firewall mangle
+
+add chain=prerouting in-interface-list=LAN \
+    dst-address-type=!local \
+    connection-mark=no-mark \
+    per-connection-classifier=both-addresses-and-ports:4/0 \
+    action=mark-connection new-connection-mark=WAN1_conn \
+    passthrough=yes comment="PCC WAN1"
+
+add chain=prerouting in-interface-list=LAN \
+    dst-address-type=!local \
+    connection-mark=no-mark \
+    per-connection-classifier=both-addresses-and-ports:4/1 \
+    action=mark-connection new-connection-mark=WAN2_conn \
+    passthrough=yes comment="PCC WAN2"
+
+add chain=prerouting in-interface-list=LAN \
+    dst-address-type=!local \
+    connection-mark=no-mark \
+    per-connection-classifier=both-addresses-and-ports:4/2 \
+    action=mark-connection new-connection-mark=WAN3_conn \
+    passthrough=yes comment="PCC WAN3"
+
+add chain=prerouting in-interface-list=LAN \
+    dst-address-type=!local \
+    connection-mark=no-mark \
+    per-connection-classifier=both-addresses-and-ports:4/3 \
+    action=mark-connection new-connection-mark=WAN4_conn \
+    passthrough=yes comment="PCC WAN4"
+
+################################################################## Routing marks
+
+/ip firewall mangle
+
+add chain=prerouting in-interface-list=LAN \
+    connection-mark=WAN1_conn \
+    action=mark-routing new-routing-mark=to_WAN1 \
+    passthrough=no
+
+add chain=prerouting in-interface-list=LAN \
+    connection-mark=WAN2_conn \
+    action=mark-routing new-routing-mark=to_WAN2 \
+    passthrough=no
+
+add chain=prerouting in-interface-list=LAN \
+    connection-mark=WAN3_conn \
+    action=mark-routing new-routing-mark=to_WAN3 \
+    passthrough=no
+
+add chain=prerouting in-interface-list=LAN \
+    connection-mark=WAN4_conn \
+    action=mark-routing new-routing-mark=to_WAN4 \
+    passthrough=no
